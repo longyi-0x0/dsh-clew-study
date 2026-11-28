@@ -1,0 +1,433 @@
+diff --git a/backend/app/agent/dsh.py b/backend/app/agent/dsh.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ef22466401cc329eea9ac6e1a3162091d12e0c5
+--- /dev/null
++++ b/backend/app/agent/dsh.py
+@@ -0,0 +1,79 @@
++"""Translate the Clew model boundary to the DSH host-owned model service."""
++from __future__ import annotations
++
++import json
++
++import httpx
++
++from app.agent.runtime import AgentRuntime, agent_error
++from app.agent.store import AgentStore
++
++
++class DshModelClient:
++    def __init__(self, url: str, token: str):
++        self.url = url
++        self.http = httpx.AsyncClient(
++            headers={"X-Clew-Session": token},
++            timeout=httpx.Timeout(240, connect=5),
++            trust_env=False,
++        )
++
++    async def list_models(self) -> list[dict]:
++        response = await self.http.get(f"{self.url}/models")
++        response.raise_for_status()
++        return response.json()
++
++    async def stream(self, payload, on_event):
++        output = []
++        async with self.http.stream("POST", f"{self.url}/generate", json=payload) as response:
++            if response.is_error:
++                raise agent_error((await response.aread()).decode(errors="replace"))
++            async for line in response.aiter_lines():
++                if not line:
++                    continue
++                event = json.loads(line)
++                if event["type"] == "error":
++                    raise agent_error(event["message"])
++                if event["type"] == "complete":
++                    output = event["output"]
++                    break
++                await on_event(event)
++            else:
++                raise agent_error("The DeepSeek Harness model stream closed before completion.")
++        return {"output": output}
++
++
++class DshRuntime(AgentRuntime):
++    def __init__(self, settings, repository):
++        self.settings = settings
++        self.repository = repository
++        self.store = AgentStore(repository)
++        self.store.recover_interrupted()
++        self.client = DshModelClient(settings.dsh_model_url, settings.desktop_token)
++        self.runs = {}
++        import asyncio
++        self.wake = asyncio.Event()
++
++    async def account(self, locale="en"):
++        try:
++            models, error = await self.models(), None
++            if not models:
++                error = "请先在 DeepSeek Harness 中配置模型。" if locale == "zh-CN" else "Configure a model in DeepSeek Harness."
++        except httpx.HTTPError:
++            models, error = [], "无法读取 DeepSeek Harness 模型。" if locale == "zh-CN" else "Could not load DeepSeek Harness models."
++        return dict(connected=True, authenticated=True, sharing=True, can_disconnect=False,
++                    account=None, login=None, error=error, models=models)
++
++    async def _select_model(self, requested):
++        models = await self.models()
++        if not models:
++            raise agent_error("Configure a model in DeepSeek Harness.")
++        selected = requested or self.repository.current().workspace.config.default_model
++        if selected is None:
++            return models[0]["model"]
++        if any(model["model"] == selected for model in models):
++            return selected
++        raise agent_error(f"The selected model is unavailable in DeepSeek Harness: {selected}")
++
++    async def close_client(self):
++        await self.client.http.aclose()
+diff --git a/backend/app/agent/runtime.py b/backend/app/agent/runtime.py
+index c25d6fdb923e364119c0b4782e65356898c84459..26e192506ca6ef8863ce4345987790389dd2ad7d 100644
+--- a/backend/app/agent/runtime.py
++++ b/backend/app/agent/runtime.py
+@@ -122,6 +122,9 @@ class AgentRuntime:
+             raise agent_error(f"The selected model is not available on this ChatGPT plan: {selected}. Choose another model.")
+         return selected
+ 
++    async def close_client(self) -> None:
++        await self.auth.close()
++
+     # Turns
+ 
+     async def start_chat(self, graph_id: str, request: GraphChatRequest) -> tuple[str, str]:
+@@ -260,6 +263,9 @@ class AgentRuntime:
+                         run.web_searched = True
+                 items.extend(output)
+                 calls = [item for item in output if item.get("type") == "function_call"]
++                if not calls and any(item.get("type") == "web_search_call" and item.get("call_id") for item in output):
++                    self._save_transcript(run, items)
++                    continue
+                 if not calls:
+                     self._save_transcript(run, items)
+                     self.finish(run, "completed")
+@@ -399,4 +405,4 @@ class AgentRuntime:
+         for run in list(self.runs.values()):
+             if not run.done.done():
+                 await self.interrupt_run(run)
+-        await self.auth.close()
++        await self.close_client()
+diff --git a/backend/app/api/routes.py b/backend/app/api/routes.py
+index e43a40726bc681880bf15629510c62ddfb46b8b2..6d9dd682dfa3a381198c662d683f7b7ce7a2ef42 100644
+--- a/backend/app/api/routes.py
++++ b/backend/app/api/routes.py
+@@ -1,9 +1,11 @@
+ from __future__ import annotations
+ 
+ from hashlib import sha1
++from io import BytesIO
++from zipfile import ZIP_DEFLATED, ZipFile
+ from typing import TYPE_CHECKING
+ 
+-from fastapi import APIRouter, Depends, HTTPException
++from fastapi import APIRouter, Depends, HTTPException, Response
+ 
+ from app.api.deps import (
+     ensure_debug_logs_enabled,
+@@ -226,8 +228,9 @@ def append_topic_artifact(
+ def export_workspace_graph(
+     graph_id: str,
+     request: GraphExportRequest,
++    download: bool = False,
+     repository: GraphRepository = Depends(get_repository),
+-) -> dict:
++):
+     try:
+         if request.format == "mapmind_obsidian_export":
+             package = repository.export_graph_to_obsidian(
+@@ -244,6 +247,12 @@ def export_workspace_graph(
+             )
+     except (ValueError, KeyError) as exc:
+         raise HTTPException(status_code=400, detail=str(exc)) from exc
++    if download and request.format == "mapmind_obsidian_export":
++        buffer = BytesIO()
++        with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
++            for file in package.files:
++                archive.writestr(f"{package.folder_name}/{file.path}", file.body)
++        return Response(content=buffer.getvalue(), media_type="application/zip")
+     return package.model_dump(mode="json")
+ 
+ 
+diff --git a/backend/app/core/config.py b/backend/app/core/config.py
+index 68ae7c57f82fc57dd7aa8438456d107f261e3665..5e6fff990bbaf4ebd6369ce24b655bac9202e19a 100644
+--- a/backend/app/core/config.py
++++ b/backend/app/core/config.py
+@@ -14,6 +14,7 @@ class Settings(BaseSettings):
+     local_user_name: str = "Local User"
+     local_user_email: str = "local@example.com"
+     desktop_token: str | None = None
++    dsh_model_url: str | None = None
+ 
+     model_config = SettingsConfigDict(env_prefix="KG_", case_sensitive=False, env_file=Path(__file__).resolve().parents[3] / ".env", extra="ignore")
+ 
+diff --git a/backend/app/main.py b/backend/app/main.py
+index a60a33f1157b8b0c05093df22e0903e333cf97a3..c8e45d6fe7aca704db2ce500c1fa6806d2e822bf 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -25,7 +25,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+     settings = settings or get_settings()
+     @asynccontextmanager
+     async def lifespan(app: FastAPI):
+-        runtime = AgentRuntime(settings, get_repository(settings))
++        if settings.dsh_model_url:
++            from app.agent.dsh import DshRuntime
++            runtime = DshRuntime(settings, get_repository(settings))
++        else:
++            runtime = AgentRuntime(settings, get_repository(settings))
+         app.state.agent_runtime = runtime
+         try:
+             yield
+@@ -52,7 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+                 request.headers.get("x-clew-session", "").encode("utf-8"), settings.desktop_token.encode("utf-8")
+             ):
+                 return JSONResponse(status_code=403, content={"detail": "This request is not from the Clew desktop app."})
+-            if not request.url.path.startswith("/api/v1/chatgpt/"):
++            if not settings.dsh_model_url and not request.url.path.startswith("/api/v1/chatgpt/"):
+                 try:
+                     await request.app.state.agent_runtime.auth.access_token()
+                 except ChatGPTError as exc:
+@@ -61,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+         response = await call_next(request)
+         response.headers["X-Content-Type-Options"] = "nosniff"
+         response.headers["Referrer-Policy"] = "no-referrer"
+-        if settings.desktop_token and not request.url.path.startswith("/auth/"):
++        if settings.desktop_token and not settings.dsh_model_url and not request.url.path.startswith("/auth/"):
+             response.headers["Content-Security-Policy"] = (
+                 "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                 "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; "
+diff --git a/backend/desktop_entry.py b/backend/desktop_entry.py
+index 4800ef5e6c8bc7167095eda42e52b0e2807db07f..218862f10fbb62934c3abf859f120b4fbcc957be 100644
+--- a/backend/desktop_entry.py
++++ b/backend/desktop_entry.py
+@@ -19,7 +19,7 @@ def main() -> None:
+     os.environ["KG_API_PORT"] = str(port)
+     if not all(os.environ.get(key) for key in ("KG_DESKTOP_TOKEN", "KG_DB_PATH", "KG_DEBUG_LOG_DIR", "KG_FRONTEND_ORIGIN")):
+         raise RuntimeError("The Clew launcher must supply its private session, database path, writable log directory (KG_DEBUG_LOG_DIR) and KG_FRONTEND_ORIGIN.")
+-    if os.environ["KG_FRONTEND_ORIGIN"] != "clew://app":
++    if os.environ["KG_FRONTEND_ORIGIN"] != "clew://app" and not os.environ.get("KG_DSH_MODEL_URL"):
+         raise RuntimeError("The desktop frontend origin must be clew://app.")
+     if getattr(sys, "frozen", False):
+         os.environ["KG_ROOT_DIR"] = str(Path(sys._MEIPASS))
+diff --git a/frontend/index.html b/frontend/index.html
+index dfcdb7b627b4aa4a2d93fc92260487ee750a0990..ac38fedf949fb290d16ffb91b8f9562c8243aed4 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -16,15 +16,15 @@
+   <meta property="og:site_name" content="Clew" />
+   <meta property="og:title" content="Clew Workspace" />
+   <meta property="og:description" content="AI-native workspace for structured learning with explicit proposals, snapshots, quizzes, and rollbackable state." />
+-  <meta property="og:image" content="/clew-favicon-light-accent.png?v=2" />
++  <meta property="og:image" content="%BASE_URL%clew-favicon-light-accent.png?v=2" />
+   <meta name="twitter:card" content="summary_large_image" />
+   <meta name="twitter:title" content="Clew Workspace" />
+   <meta name="twitter:description" content="AI-native workspace for structured learning with explicit proposals, snapshots, quizzes, and rollbackable state." />
+-  <meta name="twitter:image" content="/clew-favicon-light-accent.png?v=2" />
++  <meta name="twitter:image" content="%BASE_URL%clew-favicon-light-accent.png?v=2" />
+   <link rel="canonical" href="/" />
+-  <link rel="icon" href="/clew-mark.svg" />
+-  <link rel="apple-touch-icon" href="/clew-mark.svg" />
+-  <link rel="manifest" href="/site.webmanifest" />
++  <link rel="icon" href="%BASE_URL%clew-mark.svg" />
++  <link rel="apple-touch-icon" href="%BASE_URL%clew-mark.svg" />
++  <link rel="manifest" href="%BASE_URL%site.webmanifest" />
+   <title>Clew Workspace</title>
+   <style>
+     html, body, #root {
+@@ -98,7 +98,7 @@
+       100% { stroke-dashoffset: 100; }
+     }
+   </style>
+-  <script src="/theme-init.js"></script>
++  <script src="%BASE_URL%theme-init.js"></script>
+ </head>
+ 
+ <body>
+@@ -109,10 +109,10 @@
+ 
+           <mask id="clewLaunchMask" maskUnits="userSpaceOnUse" x="-500" y="-500" width="2254" height="2254">
+             <rect x="-500" y="-500" width="2254" height="2254" fill="black" />
+-            <use href="/clew-mark.svg#clewShape" class="clewLaunchMaskStroke" />
++            <use href="%BASE_URL%clew-mark.svg#clewShape" class="clewLaunchMaskStroke" />
+           </mask>
+         </defs>
+-        <use href="/clew-mark.svg#clewShape" class="clewLaunchFillPath" mask="url(#clewLaunchMask)" />
++        <use href="%BASE_URL%clew-mark.svg#clewShape" class="clewLaunchFillPath" mask="url(#clewLaunchMask)" />
+       </svg>
+     </div>
+   </div>
+diff --git a/frontend/public/site.webmanifest b/frontend/public/site.webmanifest
+index e018ea3cbed0d7e4b1dea197dd8d6b6fac496fb0..25d790cd4f523aeb305ee75280448fee12c40c75 100644
+--- a/frontend/public/site.webmanifest
++++ b/frontend/public/site.webmanifest
+@@ -2,13 +2,13 @@
+   "name": "Clew",
+   "short_name": "Clew",
+   "description": "AI-native workspace for structured learning.",
+-  "start_url": "/",
++  "start_url": "./",
+   "display": "standalone",
+   "background_color": "#050505",
+   "theme_color": "#050505",
+   "icons": [
+     {
+-      "src": "/clew-mark.svg",
++      "src": "./clew-mark.svg",
+       "sizes": "any",
+       "type": "image/svg+xml"
+     }
+diff --git a/frontend/public/theme-init.js b/frontend/public/theme-init.js
+index 1b90ebcdf14f690ade35aaae25d24ede1dd4827a..a22b4850c2f0401feccb439446537a0693aef2f0 100644
+--- a/frontend/public/theme-init.js
++++ b/frontend/public/theme-init.js
+@@ -8,7 +8,7 @@
+         if (metaTheme) metaTheme.setAttribute("content", theme === "light" ? "#ffffff" : "#050505");
+         const metaScheme = document.querySelector('meta[name="color-scheme"]');
+         if (metaScheme) metaScheme.setAttribute("content", theme === "light" ? "light" : "dark");
+-        const faviconHref = theme === "light" ? "/clew-favicon-light-accent.png" : "/clew-mark.svg";
++        const faviconHref = theme === "light" ? "./clew-favicon-light-accent.png" : "./clew-mark.svg";
+         const iconLink = document.querySelector('link[rel="icon"]');
+         const appleTouchIcon = document.querySelector('link[rel="apple-touch-icon"]');
+         if (iconLink) iconLink.setAttribute("href", faviconHref);
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index fcf7cce43dbcf25a17e77b0bc8504c2c53870ce3..14bcfbba29f01e89e8174ee1c8998ebcdbe57389 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -27,7 +27,8 @@ export default function App({ initialLocale }: { initialLocale: AppLocale }): Re
+ function AppContent(preference: LocalePreference): React.JSX.Element {
+   const copy = getAppCopy(preference.locale);
+   const chatgpt = useChatGPTAccount(preference.locale);
+-  const ready = !!chatgpt.account?.authenticated && chatgpt.account.sharing;
++  const hostedByDsh = Boolean(import.meta.env.VITE_DSH);
++  const ready = hostedByDsh || (!!chatgpt.account?.authenticated && chatgpt.account.sharing);
+   useEffect(() => {
+     if (ready) return;
+     document.querySelector('link[rel="icon"]')?.setAttribute("href", APP_FAVICON_DARK_SRC);
+diff --git a/frontend/src/WorkspaceApp.tsx b/frontend/src/WorkspaceApp.tsx
+index 37f4839553748e717cebfb8cac970e12739649ab..3871cc9551b538fa0b7652746099e4821f9e4516 100644
+--- a/frontend/src/WorkspaceApp.tsx
++++ b/frontend/src/WorkspaceApp.tsx
+@@ -814,10 +814,11 @@ export default function WorkspaceApp({ chatgpt, ...preference }: { chatgpt: Chat
+     setExportGraphLoading(true);
+     setExportGraphError(null);
+     try {
+-      if (exportGraphFormatDraft === "mapmind_obsidian_export" && !supportsObsidianDirectoryExport()) {
++      const downloadObsidian = Boolean(import.meta.env.VITE_DSH) && exportGraphFormatDraft === "mapmind_obsidian_export";
++      if (exportGraphFormatDraft === "mapmind_obsidian_export" && !downloadObsidian && !supportsObsidianDirectoryExport()) {
+         throw new Error(copy.errors.exportGraphObsidianUnsupported);
+       }
+-      const response = await apiFetch(`${API_BASE}/api/v1/workspace/graphs/${graph.graph_id}/export`, {
++      const response = await apiFetch(`${API_BASE}/api/v1/workspace/graphs/${graph.graph_id}/export${downloadObsidian ? "?download=true" : ""}`, {
+         method: "POST",
+         headers: { "Content-Type": "application/json" },
+         body: JSON.stringify({
+@@ -830,7 +831,16 @@ export default function WorkspaceApp({ chatgpt, ...preference }: { chatgpt: Chat
+       if (!response.ok) {
+         throw new Error(await readErrorMessage(response, copy.errors.exportGraph));
+       }
+-      if (exportGraphFormatDraft === "mapmind_obsidian_export") {
++      if (downloadObsidian) {
++        const objectUrl = URL.createObjectURL(await response.blob());
++        const link = document.createElement("a");
++        link.href = objectUrl;
++        link.download = "clew-obsidian.zip";
++        document.body.appendChild(link);
++        link.click();
++        link.remove();
++        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
++      } else if (exportGraphFormatDraft === "mapmind_obsidian_export") {
+         const payload = (await response.json()) as ObsidianGraphExportPackagePayload;
+         if (!await writeObsidianExportPackageToDirectory(payload)) return;
+       } else {
+@@ -1334,7 +1344,7 @@ export default function WorkspaceApp({ chatgpt, ...preference }: { chatgpt: Chat
+         assistant={{
+           agentControls: {
+             answer: answerInteraction, stop: stopChat, reconnect: reconnectChat,
+-            authenticated: !!chatgpt.account?.authenticated && !!chatgpt.account?.sharing, connect: () => setSettingsOpen(true),
++            authenticated: Boolean(import.meta.env.VITE_DSH) || (!!chatgpt.account?.authenticated && !!chatgpt.account?.sharing), connect: () => setSettingsOpen(true),
+             openQuiz: (session) => {
+               quizRequestRef.current += 1;
+               setQuizLoading(false);
+diff --git a/frontend/src/components/ClewLoader.tsx b/frontend/src/components/ClewLoader.tsx
+index 48045ca73181d3eabc4977b105e32f0bd3ff7c82..6f6e149d7356a286a85f00c986d94a21232b52d2 100644
+--- a/frontend/src/components/ClewLoader.tsx
++++ b/frontend/src/components/ClewLoader.tsx
+@@ -22,10 +22,10 @@ export function ClewLoader({ size = 48, label }: { size?: number; label: string
+         <defs>
+           <mask id={maskId} maskUnits="userSpaceOnUse" x={-500} y={-500} width={2254} height={2254}>
+             <rect x={-500} y={-500} width={2254} height={2254} fill="black" />
+-            <use href="/clew-mark.svg#clewShape" className="clewLaunchMaskStroke" />
++            <use href={import.meta.env.BASE_URL + "clew-mark.svg#clewShape"} className="clewLaunchMaskStroke" />
+           </mask>
+         </defs>
+-        <use href="/clew-mark.svg#clewShape" className="clewLaunchFillPath" mask={`url(#${maskId})`} />
++        <use href={import.meta.env.BASE_URL + "clew-mark.svg#clewShape"} className="clewLaunchFillPath" mask={`url(#${maskId})`} />
+       </svg>
+     </span>
+   );
+diff --git a/frontend/src/components/ClewLogo.tsx b/frontend/src/components/ClewLogo.tsx
+index 785108f6ef22cd89516759b6b8f887ec28e8130e..be504903b5dd2ca2fe35a20b5da01e869e0a45ea 100644
+--- a/frontend/src/components/ClewLogo.tsx
++++ b/frontend/src/components/ClewLogo.tsx
+@@ -1,5 +1,5 @@
+ export function ClewLogo({ size = 52, className = "" }: { size?: number; className?: string }) {
+   return <svg className={`clewLogo ${className}`} width={size} height={size} viewBox="0 0 1254 1254" fill="currentColor" aria-hidden="true">
+-    <use href="/clew-mark.svg#clewShape" />
++    <use href={import.meta.env.BASE_URL + "clew-mark.svg#clewShape"} />
+   </svg>;
+ }
+diff --git a/frontend/src/components/SettingsModal.tsx b/frontend/src/components/SettingsModal.tsx
+index 84878dd2902ac15fc25a3678d05063f7de215ddf..0604ba5133b747aa41f2b9c6672af4872d649ebd 100644
+--- a/frontend/src/components/SettingsModal.tsx
++++ b/frontend/src/components/SettingsModal.tsx
+@@ -113,7 +113,17 @@ export function SettingsModal(props: SettingsModalProps): React.JSX.Element | nu
+         <div className="stScroll">
+           <div className="stGrid">
+             <div className="stColumn">
+-              <ChatGPTAccountPanel copy={copy} chatgpt={chatgpt} drafts={drafts} setDrafts={setDrafts} />
++              {import.meta.env.VITE_DSH ? <section className="stSection">
++                <SectionHead eyebrow="DSH" title={locale === "zh-CN" ? "模型" : "Model"} />
++                <label className="uiField">
++                  <span className="uiLabel">DeepSeek Harness</span>
++                  <select className="uiInput" value={drafts.model} onChange={event => setDrafts.model(event.target.value)}>
++                    <option value="">{locale === "zh-CN" ? "使用默认模型" : "Use default model"}</option>
++                    {chatgpt.account?.models.map(model => <option key={model.id} value={model.model}>{model.displayName}</option>)}
++                  </select>
++                  {chatgpt.account?.error && <span className="uiHelp">{chatgpt.account.error}</span>}
++                </label>
++              </section> : <ChatGPTAccountPanel copy={copy} chatgpt={chatgpt} drafts={drafts} setDrafts={setDrafts} />}
+ 
+               <section className="stSection">
+                 <SectionHead eyebrow={copy.settingsPanel.preferences} title={copy.settingsPanel.assistantAndWorkspace} />
+diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
+index 0ec6aac201ae2e293d1ceda9a7fc6e5b41440794..eb7ea9960df757b30e443aa46a522178033804f9 100644
+--- a/frontend/src/lib/api.ts
++++ b/frontend/src/lib/api.ts
+@@ -5,6 +5,7 @@ function isLocalHost(hostname: string): boolean {
+ export function resolveApiBase(): string {
+   if (typeof window !== "undefined" && window.clewDesktop) return window.clewDesktop.apiBase;
+   const configured = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();
++  if (configured?.startsWith("/") && typeof window !== "undefined") return window.location.origin + configured.replace(/\/$/, "");
+   if (configured) return configured.replace(/\/$/, "");
+   if (typeof window === "undefined") return "http://127.0.0.1:8787";
+   if (isLocalHost(window.location.hostname)) return "http://127.0.0.1:8787";
+diff --git a/frontend/src/lib/appContracts.ts b/frontend/src/lib/appContracts.ts
+index b7da0900e86b0616628797ec09537e21ae5eb3e6..d021f5f8a20b4f9749ca603d03e514e8ada6ec68 100644
+--- a/frontend/src/lib/appContracts.ts
++++ b/frontend/src/lib/appContracts.ts
+@@ -8,8 +8,8 @@ export const ASSISTANT_MIN_WIDTH = 280;
+ export const ASSISTANT_COLLAPSE_THRESHOLD = 210;
+ export const APP_NAME = "Clew";
+ export const APP_TAGLINE = "AI-native workspace for structured learning";
+-export const APP_FAVICON_LIGHT_SRC = "/clew-favicon-light-accent.png";
+-export const APP_FAVICON_DARK_SRC = "/clew-mark.svg";
++export const APP_FAVICON_LIGHT_SRC = import.meta.env.BASE_URL + "clew-favicon-light-accent.png";
++export const APP_FAVICON_DARK_SRC = import.meta.env.BASE_URL + "clew-mark.svg";
+ 
+ export const MEMORY_MODES = ["balanced", "max", "custom"] as const;
+ export type MemoryMode = (typeof MEMORY_MODES)[number];
