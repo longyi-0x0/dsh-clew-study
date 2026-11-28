@@ -21,7 +21,50 @@ Restart DSH and open **Clew** in the sidebar. The Web UI uses the same command w
 
 ## Build
 
-On Apple Silicon macOS, use Node 24, npm, uv, and Python 3.12. Run `./build.sh` from the repository root. The resulting npm archive contains the built UI and bundled Python runtime.
+On Apple Silicon macOS, use Node 24, npm, uv, and Python 3.12.
+
+```sh
+git clone --recurse-submodules https://github.com/longyi-0x0/dsh-clew-study.git
+cd dsh-clew-study
+./build.sh
+```
+
+`upstream/` is a Git submodule pointing at the original Clew repository. This repository pins a specific Clew commit and keeps its changes to Clew in `patches/clew-dsh.patch`. The build applies that patch to a temporary copy of the checked-out commit and writes the installable archive to the repository root. An existing Git clone can initialize the submodule with `git submodule update --init -- upstream`. GitHub’s generated source archives omit submodules, so use a Git clone when building.
+
+## Update Clew upstream
+
+Fetch the upstream tags, then check out the release you want to evaluate. Replace `<release-tag>` with the tag name.
+
+```sh
+git -C upstream fetch --tags origin
+git -C upstream switch --detach '<release-tag>'
+./build.sh
+```
+
+If the patch fails to apply, replay it in a temporary worktree and resolve the conflicts there. The full blob IDs in the patch let Git attempt a three-way merge using the referenced upstream revisions.
+
+```sh
+patch_file="$PWD/patches/clew-dsh.patch"
+patch_worktree="$(mktemp -d)"
+git -C upstream worktree add --detach "$patch_worktree" HEAD
+git -C "$patch_worktree" apply --3way "$patch_file"
+```
+
+After resolving any conflicts, regenerate the patch against the new upstream commit. Stage any newly added files in the temporary worktree so Git includes them in the diff.
+
+```sh
+git -C "$patch_worktree" add -A
+git -C "$patch_worktree" diff --cached --binary --full-index HEAD > "$patch_file"
+git -C upstream worktree remove --force "$patch_worktree"
+./build.sh
+```
+
+Once the package builds, commit the new submodule pointer and any patch updates together.
+
+```sh
+git add upstream patches/clew-dsh.patch
+git commit -m "Update Clew upstream"
+```
 
 ## License
 

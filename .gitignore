@@ -1,12 +1,9 @@
 .DS_Store
 .env
 .build/
-.build-venv/
 build/
 dist/
 node_modules/
 __pycache__/
 *.egg-info/
-/runtime/
-/web/
 *.tgz
