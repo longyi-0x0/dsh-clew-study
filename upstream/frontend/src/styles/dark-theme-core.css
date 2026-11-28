@@ -1,0 +1,144 @@
+/* Dark topic asset geometry parity. */
+
+/* Dark cleanup removes non-color drift from chat, settings, and logs. */
+
+/* Dark desktop overlays match light window behavior. */
+
+:root[data-theme="dark"] .sidebarRenameBtn,
+:root[data-theme="dark"] .sidebarDeleteBtn,
+:root[data-theme="dark"] .sidebarExportBtn {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="dark"] .sidebarRenameBtn:hover,
+:root[data-theme="dark"] .sidebarRenameBtnActive,
+:root[data-theme="dark"] .sidebarExportBtn:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+:root[data-theme="dark"] .sidebarDeleteBtn:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: rgba(248, 113, 113, 0.98) !important;
+}
+
+:root[data-theme="dark"] .debugLogsFlatList {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+:root[data-theme="dark"] .badge,
+:root[data-theme="dark"] .badge-blue,
+:root[data-theme="dark"] .badge-yellow,
+:root[data-theme="dark"] .badge-red,
+:root[data-theme="dark"] .badge-gray,
+:root[data-theme="dark"] .badge-green,
+:root[data-theme="dark"] .debugLogRowSource {
+  border-radius: 999px !important;
+}
+
+:root[data-theme="dark"] .badge,
+:root[data-theme="dark"] .badge-blue,
+:root[data-theme="dark"] .badge-yellow,
+:root[data-theme="dark"] .badge-red,
+:root[data-theme="dark"] .badge-gray,
+:root[data-theme="dark"] .badge-green,
+:root[data-theme="dark"] .debugLogRowSource {
+  border-radius: 999px !important;
+}
+
+:root[data-theme="dark"] .badge {
+  min-height: 24px !important;
+  padding: 4px 10px !important;
+}
+
+:root[data-theme="dark"] .badge-gray,
+:root[data-theme="dark"] .badge-yellow,
+:root[data-theme="dark"] .badge-blue,
+:root[data-theme="dark"] .badge-green,
+:root[data-theme="dark"] .debugLogRowSource {
+  border-radius: 999px !important;
+}
+
+:root[data-theme="dark"] .badge-gray,
+:root[data-theme="dark"] .badge-yellow,
+:root[data-theme="dark"] .badge-blue,
+:root[data-theme="dark"] .badge-green {
+  min-height: 24px !important;
+  padding-inline: 10px !important;
+}
+
+:root[data-theme="dark"] .settingsPanel {
+  background: #0b0b0c !important;
+}
+
+:root[data-theme="dark"] .settingsPanel {
+  border-radius: 16px !important;
+}
+
+:root[data-theme="dark"] .settingsPanel {
+  background: #0b0b0c !important;
+}
+
+:root[data-theme="dark"] .settingsPanel {
+  border-radius: 22px !important;
+}
+
+/* Dark settings, logs, and chat composer geometry. */
+
+:root[data-theme="dark"] .debugLogRowSource {
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: rgba(255, 255, 255, 0.74) !important;
+}
+
+/* Dark theme shape alignment. */
+
+:root[data-theme="dark"] .btnGhost {
+  border-radius: 16px !important;
+}
+
+/* Dark theme template unification. */
+
+:root[data-theme="dark"] .settingsPanel,
+:root[data-theme="dark"] .card {
+  border-radius: 22px !important;
+}
+
+:root[data-theme="dark"] .quizChoice {
+  border-radius: 16px !important;
+}
+
+:root[data-theme="dark"] .settingsPanel {
+  border-radius: 22px !important;
+  background: rgba(12, 12, 13, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+:root[data-theme="dark"] .quizChoice {
+  border-radius: 16px !important;
+  padding: 12px 13px !important;
+}
+
+:root[data-theme="dark"] .debugLogRow {
+  padding: 10px 0 12px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Create-workspace modal avoids extra dark layered fills. */
+
+/* Dark create-graph fields align with light theme geometry. */
+
+/* Dark chat and delete cleanup. */
+

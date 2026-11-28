@@ -1,0 +1,780 @@
+:root {
+  --bg: #000000;
+  --panel: rgba(10, 10, 10, 0.65);
+  --panel2: #050505;
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #ffffff;
+  --muted: #888888;
+  --surface-0: rgba(14, 14, 15, 0.92);
+  --surface-1: rgba(255, 255, 255, 0.04);
+  --surface-2: rgba(255, 255, 255, 0.08);
+  --surface-3: rgba(255, 255, 255, 0.12);
+  --field-bg: rgba(255, 255, 255, 0.02);
+  --field-bg-focus: rgba(255, 255, 255, 0.05);
+  --field-border: rgba(255, 255, 255, 0.08);
+  --shadow-soft: rgba(0, 0, 0, 0.2);
+  --shadow-strong: rgba(0, 0, 0, 0.48);
+  --grid-line: rgba(255, 255, 255, 0.03);
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --system-fonts: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --sans: "Manrope", var(--system-fonts);
+  --heading: var(--sans);
+  /* Keep monospace available for code/debug surfaces while compact chrome uses sans-serif. */
+  --mono: "ui-monospace", "SF Mono", Menlo, Monaco, Consolas, monospace;
+  --green: #1EB866;
+  --yellow: #ffd60a;
+  --red: #ff453a;
+  --gray: #8e8e93;
+}
+
+:root[data-theme="light"] {
+  --bg: #faf9f6;
+  --panel: #faf9f6;
+  --panel2: #faf9f6;
+  --border: #e9e1d7;
+  --text: #2d2b28;
+  --muted: #8b8580;
+  --surface-0: #faf9f6;
+  --surface-1: #f0e9df;
+  --surface-2: rgba(45, 43, 40, 0.06);
+  --surface-3: rgba(45, 43, 40, 0.11);
+  --field-bg: #faf9f6;
+  --field-bg-focus: #faf9f6;
+  --field-border: rgba(207, 110, 69, 0.18);
+  --shadow-soft: rgba(45, 43, 40, 0.08);
+  --shadow-strong: rgba(45, 43, 40, 0.14);
+  --grid-line: rgba(45, 43, 40, 0.045);
+  --text-secondary: rgba(45, 43, 40, 0.72);
+  --clew-accent-primary: #cf6e45;
+  --clew-accent-primary-hover: #bd613b;
+  --clew-accent-on-primary: #fffaf6;
+  --clew-accent-soft-bg: rgba(207, 110, 69, 0.12);
+  --clew-accent-soft-border: rgba(207, 110, 69, 0.28);
+  --clew-accent-soft-text: rgba(217, 119, 87, 0.96);
+  --clew-accent-ember: #a65939;
+  --clew-accent-clay: #c7593a;
+  --clew-accent-mustard: #f2b23c;
+  --clew-accent-soft: #d9a185;
+  --clew-accent-tint: #f6e3d8;
+  --light-flat-bg: #faf9f6;
+  --light-soft-bg: #f0e9df;
+  --light-soft-hover: #f5f1eb;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  overflow: hidden;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] body {
+  color-scheme: light;
+}
+
+@keyframes appLaunchNodePulse {
+  0%, 100% { opacity: 0.5; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes appLaunchEdgeFlow {
+  0% { opacity: 0.22; }
+  50% { opacity: 0.68; }
+  100% { opacity: 0.22; }
+}
+
+.ambient-glow {
+  position: fixed;
+  top: -15%; left: 50%; transform: translateX(-50%);
+  width: 80vw; height: 60vh;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.04) 0%, rgba(0,0,0,0) 70%);
+  filter: blur(100px);
+  z-index: 0; pointer-events: none;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--panel2);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+
+.sidebarIcon {
+  margin-right: 10px;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+  flex-shrink: 0;
+}
+
+.sidebarTreeItem:hover .sidebarIcon {
+  opacity: 1;
+}
+
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.leftSidebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 260px;
+  background: rgba(10, 10, 10, 0.75);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+  z-index: 50;
+  overflow: hidden;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: transform 120ms ease-out, opacity 110ms ease-out;
+}
+
+.leftSidebarCollapsed {
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.leftSidebarVisible {
+  opacity: 1;
+  transform: translateX(0);
+  visibility: visible;
+}
+
+.leftSidebarClosing {
+  opacity: 0;
+  transform: translateX(-10px);
+  pointer-events: none;
+}
+
+.sidebarHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+}
+
+.sidebarBrand {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  text-decoration: none;
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.sidebarBrandMark {
+  display: block;
+  width: 108px;
+  height: 96px;
+}
+
+.sidebarAccountSection {
+  position: relative;
+  padding: 8px 12px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.sidebarAccountTrigger {
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+  text-align: left;
+  color: inherit;
+}
+
+.sidebarAccountLink {
+  text-decoration: none;
+}
+
+.sidebarAccountTrigger:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.sidebarAccountMeta {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebarAccountTriggerName {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.sidebarToggleBtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebarToggleBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.floatingToggle {
+  position: absolute;
+  top: 24px;
+  left: 0;
+  width: 32px;
+  height: 48px;
+  border-radius: 0 8px 8px 0;
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: none;
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+  box-shadow: 2px 4px 16px rgba(0,0,0,0.2);
+}
+
+.floatingToggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  width: 36px;
+}
+
+.floatingToggleRight {
+  left: auto;
+  right: 0;
+  top: 72px;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  box-shadow: -2px 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+.floatingStatsContainer {
+  position: absolute;
+  top: 20px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  z-index: 40;
+  pointer-events: none;
+  transition: left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), right 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.2s ease;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  cursor: ew-resize;
+}
+
+.floatingStatsContainer > * {
+  pointer-events: auto;
+}
+
+.floatingStatsContainer::-webkit-scrollbar {
+  display: none;
+}
+
+.floatingStatusContainer {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.floatingStatusContainerCompact {
+  position: static;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+}
+
+.floatingStatusContainer > * {
+  pointer-events: auto;
+}
+
+.floatingStatusContainerCompact::-webkit-scrollbar {
+  display: none;
+}
+
+.topOverlayStack {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.topOverlayStack > * {
+  pointer-events: auto;
+}
+
+.floatingStatsContainerStacked {
+  position: static;
+  left: auto !important;
+  right: auto !important;
+  top: auto;
+  width: 100%;
+  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.topOverlayStack .floatingStatusContainerCompact {
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0;
+  position: static;
+  z-index: auto;
+  flex-wrap: wrap;
+}
+
+.topOverlayStack {
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  overflow: visible;
+}
+
+.topOverlayInline {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 40;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.topOverlayInline > * {
+  pointer-events: auto;
+}
+
+.topOverlayInline .floatingStatsContainerStacked {
+  width: 0;
+  flex: 1 1 0;
+}
+
+.topOverlayInline .floatingStatusContainerCompact {
+  align-self: flex-start;
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+
+.topOverlayStackMobile {
+  z-index: 121;
+}
+
+.debugLogPlaceholder {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 12px;
+}
+
+.sidebarScrollArea {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0 12px;
+}
+
+.sidebarScrollArea::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebarTree {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+}
+
+.sidebarTreeNested {
+  margin: 0;
+  padding: 0;
+  gap: 4px;
+}
+
+.sidebarTreeItem {
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 400;
+  color: #888;
+  cursor: pointer;
+  transition: color 0.1s ease;
+  line-height: 1.2;
+}
+
+.sidebarTreeItem:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sidebarSectionHeader {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  padding: 0 8px 16px 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease;
+}
+
+.sidebarSectionHeader:hover,
+.sidebarSectionHeaderActive {
+  color: #fff;
+}
+
+.sidebarCaret {
+  margin-left: 6px;
+  opacity: 0.6;
+}
+
+.sidebarGraphRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border-radius: 8px;
+  transition: background 0.2s ease;
+}
+
+.sidebarGraphActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  flex-shrink: 0;
+}
+
+.sidebarGraphRow .sidebarTreeItem {
+  padding: 8px 8px 8px 24px;
+}
+
+.sidebarGraphRow>.sidebarTreeItem {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebarGraphRow>.sidebarTreeItem span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarGraphRow>.sidebarTreeItem:hover {
+  background: transparent;
+}
+
+.sidebarTreeItemInlineEdit {
+  cursor: default;
+}
+
+.sidebarGraphRowEditing {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sidebarGraphTitleInput {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  padding: 0;
+  outline: none;
+}
+
+.sidebarGraphTitleInput::selection {
+  background: rgba(50, 215, 75, 0.28);
+}
+
+.sidebarGraphRowActive {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sidebarGraphRowActive>.sidebarTreeItem {
+  color: #fff;
+  font-weight: 500;
+  background: transparent;
+}
+
+.sidebarRenameBtn,
+.sidebarDeleteBtn,
+.sidebarExportBtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s;
+  color: rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.sidebarRenameBtn {
+  min-width: 22px;
+  min-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.sidebarDeleteBtn {
+  margin-right: 4px;
+}
+
+.sidebarRenameBtn svg,
+.sidebarDeleteBtn svg,
+.sidebarExportBtn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.sidebarGraphRow:hover .sidebarRenameBtn,
+.sidebarGraphRow:hover .sidebarExportBtn,
+.sidebarGraphRow:hover .sidebarDeleteBtn,
+.sidebarGraphRowEditing .sidebarRenameBtn,
+.sidebarGraphRowEditing .sidebarExportBtn,
+.sidebarGraphRowEditing .sidebarDeleteBtn {
+  opacity: 1;
+}
+
+.sidebarRenameBtn:hover,
+.sidebarRenameBtnActive {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.sidebarDeleteBtn:hover {
+  color: #e85454;
+}
+
+.sidebarExportBtn:hover {
+  color: rgba(126, 191, 255, 0.92);
+}
+
+.btnGhost {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 7px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s;
+}
+
+.btnGhost:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.workspaceShell {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.workspaceShellLightDockMode {
+  isolation: isolate;
+}
+
+.workspaceMain {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.assistantDock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10, 10, 10, 0.6);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  min-height: 0;
+  z-index: 2;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.035);
+  overflow: hidden;
+  transform: translateX(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 120ms ease-out, opacity 110ms ease-out;
+  backface-visibility: hidden;
+  isolation: isolate;
+}
+
+.lightFloatingWindowEnter {
+  animation: lightWindowEnter 180ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.lightFloatingWindowExit {
+  animation: lightWindowExit 110ms cubic-bezier(0.4, 0.0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes lightWindowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lightWindowExit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(2px) scale(0.995);
+  }
+}
+
+/* Horizontal dock variant for narrow viewports. */
+
+.assistantDockOpen {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.assistantDockHidden {
+  opacity: 0;
+  transform: translateX(12px);
+  pointer-events: none;
+}
+
+.assistantDockResize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  cursor: ew-resize;
+  z-index: 4;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.assistantDockHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 18px 14px;
+  border-bottom: none;
+  background: #050505;
+  box-shadow: none;
+  position: relative;
+}

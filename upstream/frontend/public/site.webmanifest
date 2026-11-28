@@ -1,0 +1,16 @@
+{
+  "name": "Clew",
+  "short_name": "Clew",
+  "description": "AI-native workspace for structured learning.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    {
+      "src": "./clew-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
